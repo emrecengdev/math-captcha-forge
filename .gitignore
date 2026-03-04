@@ -1,0 +1,8 @@
+.venv/
+.env
+.playwright-profile/
+.playwright-cookies.json
+dataset/
+__pycache__/
+artifacts/
+.private/
