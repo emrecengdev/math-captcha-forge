@@ -1,33 +1,54 @@
 # MathCaptchaForge
 
-High-accuracy, CPU-optimized math captcha solver pipeline.
+[![License](https://img.shields.io/github/license/emrecengdev/math-captcha-forge)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
+[![PyTorch](https://img.shields.io/badge/framework-PyTorch-ee4c2c)](#training)
+[![ONNX Runtime](https://img.shields.io/badge/runtime-ONNX_Runtime-005ced)](#inference-api)
+[![FastAPI](https://img.shields.io/badge/api-FastAPI-009688)](#inference-api)
 
-`MathCaptchaForge` provides an end-to-end workflow:
-- dataset preparation with split hardening (dedupe + perceptual grouping)
-- model training with hard-example mining
-- ONNX export and quantization
-- quality/latency evaluation with acceptance metrics
-- FastAPI service for real-time inference
+Production-oriented math captcha solver with a full ML pipeline: data preparation, robust training, ONNX export, evaluation, and low-latency API inference.
 
-## Highlights
+Turkish README: [README.tr.md](README.tr.md)
 
-- Strong CPU deployment path (ONNX Runtime)
-- Robust data split strategy (`label_phash` + optional time-aware split)
-- Inference safety policy (`min_confidence`, `min_margin`)
-- Optional TTA fallback for difficult samples
-- Reproducible shell-first training and serving scripts
+## Architecture
 
-## Repository Structure
+```mermaid
+flowchart LR
+    A[Raw Dataset] --> B[prepare_dataset.py\nfilter + dedupe + pHash grouping]
+    B --> C[train_classifier.py\nMobileNetV3 + hard-example mining]
+    C --> D[best.pt]
+    D --> E[export_onnx.py\nFP32 ONNX]
+    E --> F[quantize_onnx.py\nINT8 candidate]
+    E --> G[evaluate_onnx.py\naccuracy + latency + coverage]
+    F --> G
+    E --> H[api_server.py\nFastAPI + acceptance policy + TTA fallback]
+```
 
-- `math_pipeline/prepare_dataset.py`
-- `math_pipeline/train_classifier.py`
-- `math_pipeline/export_onnx.py`
-- `math_pipeline/quantize_onnx.py`
-- `math_pipeline/evaluate_onnx.py`
-- `math_pipeline/predict.py`
-- `math_pipeline/api_server.py`
-- `run_math_training_pipeline.sh`
-- `run_math_api.sh`
+## Performance Snapshot
+
+Latest validated training/evaluation snapshot:
+
+- Dataset size: `16,068`
+- Classes: `103`
+- Test accuracy (FP32): `95.63%`
+- Test macro F1 (FP32): `93.48%`
+- Mean latency (FP32): `5.45 ms / sample`
+- Throughput (FP32): `183.4 samples/s`
+- Deployment recommendation: `model_fp32.onnx`
+
+Why FP32 as default:
+
+- INT8 in this setup is faster but significantly less accurate.
+- FP32 gives the best quality/safety tradeoff for production usage.
+
+## Key Features
+
+- Split hardening with exact dedupe and perceptual grouping (`label_phash`)
+- Optional time-aware splitting for realistic validation
+- Stage-2 hard-example mining during training
+- Inference acceptance policy (`min_confidence`, `min_margin`)
+- Optional TTA fallback for uncertain predictions
+- Fully scriptable CPU-first pipeline
 
 ## Requirements
 
@@ -37,44 +58,46 @@ source .venv/bin/activate
 pip install -r requirements-ml.txt
 ```
 
-## Train (End-to-End)
+## Training
+
+Run full pipeline (prepare -> train -> export -> quantize -> evaluate):
 
 ```bash
 ./run_math_training_pipeline.sh
 ```
 
-Useful overrides:
+Recommended high-core CPU run:
 
-- `DATASET_ROOT` (default: `dataset/math_captcha`)
-- `MAX_LABEL` (default: `105`)
-- `CPU_THREADS` (default: `48`)
-- `NUM_WORKERS` (default: `-1`)
-- `SPLIT_GROUP_MODE` (default: `label_phash`)
-- `TIME_AWARE_SPLIT` (default: `1`)
-- `HARD_MINING_EPOCHS` (default: `6`)
-- `MIN_CONFIDENCE` (default: `0.60`)
-- `MIN_MARGIN` (default: `0.10`)
+```bash
+EPOCHS=40 BATCH_SIZE=192 CPU_THREADS=64 NUM_WORKERS=16 MAX_LABEL=105 ./run_math_training_pipeline.sh
+```
 
-Training outputs:
+Common environment overrides:
 
-- `artifacts/models/math_mnv3_17k_v1/model_fp32.onnx`
-- `artifacts/models/math_mnv3_17k_v1/model_int8.onnx`
-- `artifacts/models/math_mnv3_17k_v1/eval_onnx_fp32.json`
-- `artifacts/models/math_mnv3_17k_v1/eval_onnx_int8.json`
+- `DATASET_ROOT` default: `dataset/math_captcha`
+- `PREPARED_DIR` default: `artifacts/math_dataset_17k_v1`
+- `MODEL_DIR` default: `artifacts/models/math_mnv3_17k_v1`
+- `SPLIT_GROUP_MODE` default: `label_phash`
+- `TIME_AWARE_SPLIT` default: `1`
+- `HARD_MINING_EPOCHS` default: `6`
+- `MIN_CONFIDENCE` default: `0.60`
+- `MIN_MARGIN` default: `0.10`
 
-## Run API
+## Inference API
+
+Start API:
 
 ```bash
 ./run_math_api.sh
 ```
 
-Health:
+Health check:
 
 ```bash
 curl http://127.0.0.1:8000/health
 ```
 
-Predict:
+Prediction request:
 
 ```bash
 curl -X POST "http://127.0.0.1:8000/predict?top_k=5" \
@@ -83,21 +106,48 @@ curl -X POST "http://127.0.0.1:8000/predict?top_k=5" \
 
 Response includes:
 
-- `prediction`, `confidence`, `margin`
-- `accepted`, `reason`
+- `prediction`
+- `confidence`
+- `margin`
+- `accepted` / `reason`
 - `used_tta_fallback`
 - `top`
 
+## CLI Prediction
+
+```bash
+python -m math_pipeline.predict \
+  --image dataset/math_captcha/images/sample.png \
+  --model artifacts/models/math_mnv3_17k_v1/model_fp32.onnx \
+  --class-map artifacts/math_dataset_17k_v1/class_map.json
+```
+
+## Repository Layout
+
+```text
+math_pipeline/
+  prepare_dataset.py
+  train_classifier.py
+  export_onnx.py
+  quantize_onnx.py
+  evaluate_onnx.py
+  predict.py
+  api_server.py
+run_math_training_pipeline.sh
+run_math_api.sh
+check_public_release.sh
+```
+
 ## Public Release Safety
 
-Before public push, run:
+Before each public push:
 
 ```bash
 ./check_public_release.sh
 ```
 
-This scans publishable files for blocked private/source-specific terms.
+This checks publishable files for blocked private/source-specific terms.
 
 ## License
 
-MIT License.
+MIT License. See [LICENSE](LICENSE).
