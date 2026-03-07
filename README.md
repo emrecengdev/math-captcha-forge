@@ -6,15 +6,21 @@
 [![ONNX Runtime](https://img.shields.io/badge/runtime-ONNX_Runtime-005ced)](#inference-api)
 [![FastAPI](https://img.shields.io/badge/api-FastAPI-009688)](#inference-api)
 
-Production-oriented math captcha solver with a full ML pipeline: data preparation, robust training, ONNX export, evaluation, and low-latency API inference.
+Production-grade math captcha solver pipeline focused on high accuracy and low-latency CPU inference.
 
-Turkish README: [README.tr.md](README.tr.md)
+- Turkish README: [README.tr.md](README.tr.md)
+
+## Quick Links
+
+- GitHub (code): https://github.com/emrecengdev/math-captcha-forge
+- Hugging Face model: https://huggingface.co/emrecengdev/mathcaptchaforge-onnx
+- Hugging Face dataset (Parquet): https://huggingface.co/datasets/emrecengdev/mathcaptchaforge-dataset-21k-parquet
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A[Raw Dataset] --> B[prepare_dataset.py\nfilter + dedupe + pHash grouping]
+    A[Raw Captcha Dataset] --> B[prepare_dataset.py\nfilter + dedupe + pHash grouping]
     B --> C[train_classifier.py\nMobileNetV3 + hard-example mining]
     C --> D[best.pt]
     D --> E[export_onnx.py\nFP32 ONNX]
@@ -26,29 +32,25 @@ flowchart LR
 
 ## Performance Snapshot
 
-Latest validated training/evaluation snapshot:
+Latest validated run on the current dataset:
 
-- Dataset size: `16,068`
-- Classes: `103`
-- Test accuracy (FP32): `95.63%`
-- Test macro F1 (FP32): `93.48%`
-- Mean latency (FP32): `5.45 ms / sample`
-- Throughput (FP32): `183.4 samples/s`
-- Deployment recommendation: `model_fp32.onnx`
+| Metric | FP32 ONNX | INT8 ONNX |
+|---|---:|---:|
+| Accuracy | **96.14%** | 42.35% |
+| Macro F1 | **93.20%** | 39.80% |
+| Mean latency | 4.76 ms | **2.83 ms** |
+| Throughput | 210.2 samples/s | **353.7 samples/s** |
+| Acceptance coverage (`conf>=0.60`, `margin>=0.10`) | **96.82%** | 47.24% |
 
-Why FP32 as default:
+Deployment recommendation: **FP32 (`model_fp32.onnx`)**.
 
-- INT8 in this setup is faster but significantly less accurate.
-- FP32 gives the best quality/safety tradeoff for production usage.
+## Why This Project
 
-## Key Features
-
-- Split hardening with exact dedupe and perceptual grouping (`label_phash`)
-- Optional time-aware splitting for realistic validation
-- Stage-2 hard-example mining during training
-- Inference acceptance policy (`min_confidence`, `min_margin`)
+- Robust data split strategy (`label_phash` + optional time-aware split)
+- Hard-example mining fine-tuning stage for tougher samples
+- Production-safe inference policy (`min_confidence`, `min_margin`)
 - Optional TTA fallback for uncertain predictions
-- Fully scriptable CPU-first pipeline
+- Fully scriptable end-to-end pipeline for repeatable training/deployment
 
 ## Requirements
 
@@ -66,22 +68,22 @@ Run full pipeline (prepare -> train -> export -> quantize -> evaluate):
 ./run_math_training_pipeline.sh
 ```
 
-Recommended high-core CPU run:
+Recommended CPU run:
 
 ```bash
-EPOCHS=40 BATCH_SIZE=192 CPU_THREADS=64 NUM_WORKERS=16 MAX_LABEL=105 ./run_math_training_pipeline.sh
+DATASET_ROOT=dataset/azcaptcha EPOCHS=40 BATCH_SIZE=192 CPU_THREADS=64 NUM_WORKERS=16 MAX_LABEL=105 ./run_math_training_pipeline.sh
 ```
 
 Common environment overrides:
 
-- `DATASET_ROOT` default: `dataset/math_captcha`
-- `PREPARED_DIR` default: `artifacts/math_dataset_17k_v1`
-- `MODEL_DIR` default: `artifacts/models/math_mnv3_17k_v1`
-- `SPLIT_GROUP_MODE` default: `label_phash`
-- `TIME_AWARE_SPLIT` default: `1`
-- `HARD_MINING_EPOCHS` default: `6`
-- `MIN_CONFIDENCE` default: `0.60`
-- `MIN_MARGIN` default: `0.10`
+- `DATASET_ROOT` (default: `dataset/math_captcha`)
+- `PREPARED_DIR` (default: `artifacts/math_dataset_17k_v1`)
+- `MODEL_DIR` (default: `artifacts/models/math_mnv3_17k_v1`)
+- `SPLIT_GROUP_MODE` (default: `label_phash`)
+- `TIME_AWARE_SPLIT` (default: `1`)
+- `HARD_MINING_EPOCHS` (default: `6`)
+- `MIN_CONFIDENCE` (default: `0.60`)
+- `MIN_MARGIN` (default: `0.10`)
 
 ## Inference API
 
@@ -97,14 +99,14 @@ Health check:
 curl http://127.0.0.1:8000/health
 ```
 
-Prediction request:
+Predict:
 
 ```bash
 curl -X POST "http://127.0.0.1:8000/predict?top_k=5" \
   -F "file=@dataset/math_captcha/images/sample.png"
 ```
 
-Response includes:
+Response fields:
 
 - `prediction`
 - `confidence`
@@ -121,6 +123,25 @@ python -m math_pipeline.predict \
   --model artifacts/models/math_mnv3_17k_v1/model_fp32.onnx \
   --class-map artifacts/math_dataset_17k_v1/class_map.json
 ```
+
+## Hugging Face Assets
+
+### Model Repo
+
+`emrecengdev/mathcaptchaforge-onnx` includes:
+
+- `model_fp32.onnx` (recommended)
+- `class_map.json`
+- `eval_onnx_fp32.json`
+- `training_metrics.json`
+
+### Dataset Repo
+
+`emrecengdev/mathcaptchaforge-dataset-21k-parquet` includes:
+
+- `train` / `validation` / `test` splits in Parquet
+- image column compatible with Hub viewer
+- split manifests and dataset card
 
 ## Repository Layout
 
@@ -140,13 +161,11 @@ check_public_release.sh
 
 ## Public Release Safety
 
-Before each public push:
+Before every public push:
 
 ```bash
 ./check_public_release.sh
 ```
-
-This checks publishable files for blocked private/source-specific terms.
 
 ## License
 
